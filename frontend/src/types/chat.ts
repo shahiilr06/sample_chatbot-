@@ -4,6 +4,8 @@ export type MessageFeedback = "like" | "dislike" | null;
 
 export type ThemeMode = "light" | "dark" | "system";
 
+export type MemoryCategory = "fact" | "project" | "preference";
+
 export interface Attachment {
   id: string;
   name: string;
@@ -29,10 +31,24 @@ export interface Conversation {
   messages: Message[];
   createdAt: number;
   updatedAt: number;
+  messagesLoaded?: boolean;
+}
+
+export interface MemoryItem {
+  id: string;
+  category: MemoryCategory;
+  content: string;
+  sourceConversationId?: string | null;
+  importance: number;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface UserSettings {
   displayName: string;
+  roleOrBio: string;
+  techStack: string;
+  preferredTone: string;
   systemPrompt: string;
   showTimestamps: boolean;
   showLineNumbers: boolean;

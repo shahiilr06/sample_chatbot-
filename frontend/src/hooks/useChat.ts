@@ -29,6 +29,7 @@ export function useChat() {
   const createConversation = useChatStore((s) => s.createConversation);
   const addMessage = useChatStore((s) => s.addMessage);
   const removeMessagesFrom = useChatStore((s) => s.removeMessagesFrom);
+  const refreshMemories = useChatStore((s) => s.refreshMemories);
 
   const [isGenerating, setIsGenerating] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -37,11 +38,17 @@ export function useChat() {
     conversations.find((c) => c.id === activeConversationId) ?? null;
 
   const requestCompletion = useCallback(
-    async (conversationId: string, historyMessages: Message[]) => {
+    async (
+      conversationId: string,
+      historyMessages: Message[],
+      newUserMessage?: Message
+    ) => {
       abortControllerRef.current?.abort();
       const controller = new AbortController();
       abortControllerRef.current = controller;
       setIsGenerating(true);
+
+      const assistantId = generateId();
 
       try {
         const apiMessages = historyMessages
@@ -61,7 +68,19 @@ export function useChat() {
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: apiMessages }),
+          body: JSON.stringify({
+            conversation_id: conversationId,
+            assistant_message_id: assistantId,
+            user_message: newUserMessage
+              ? {
+                  id: newUserMessage.id,
+                  content: newUserMessage.content,
+                  attachments: newUserMessage.attachments,
+                  createdAt: newUserMessage.createdAt,
+                }
+              : undefined,
+            messages: apiMessages,
+          }),
           signal: controller.signal,
         });
 
@@ -76,11 +95,15 @@ export function useChat() {
           data?.message?.content ?? "No response received from the model.";
 
         addMessage(conversationId, {
-          id: generateId(),
+          id: data?.message?.id || assistantId,
           role: "assistant",
           content: assistantContent,
-          createdAt: Date.now(),
+          createdAt: data?.message?.createdAt || Date.now(),
         });
+
+        setTimeout(() => {
+          void refreshMemories();
+        }, 1800);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
@@ -101,7 +124,7 @@ export function useChat() {
         abortControllerRef.current = null;
       }
     },
-    [addMessage, settings.systemPrompt]
+    [addMessage, refreshMemories, settings.systemPrompt]
   );
 
   const sendMessage = useCallback(
@@ -125,7 +148,7 @@ export function useChat() {
       };
 
       addMessage(convId, userMessage);
-      await requestCompletion(convId, [...existing, userMessage]);
+      await requestCompletion(convId, [...existing, userMessage], userMessage);
     },
     [
       activeConversationId,

@@ -4,6 +4,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type {
   Conversation,
+  MemoryCategory,
+  MemoryItem,
   Message,
   MessageFeedback,
   ThemeMode,
@@ -14,13 +16,20 @@ import { deriveConversationTitle, generateId } from "@/lib/utils";
 interface ChatState {
   conversations: Conversation[];
   activeConversationId: string | null;
+  memories: MemoryItem[];
   theme: ThemeMode;
   sidebarOpen: boolean;
   searchQuery: string;
   settings: UserSettings;
 
+  hydrateFromServer: () => Promise<void>;
+  refreshMemories: () => Promise<void>;
+  addMemory: (content: string, category: MemoryCategory) => Promise<void>;
+  deleteMemory: (id: string) => Promise<void>;
+  clearAllMemories: () => Promise<void>;
+
   createConversation: () => string;
-  selectConversation: (id: string) => void;
+  selectConversation: (id: string) => Promise<void>;
   deleteConversation: (id: string) => void;
   renameConversation: (id: string, title: string) => void;
   addMessage: (conversationId: string, message: Message) => void;
@@ -39,6 +48,9 @@ interface ChatState {
 
 const DEFAULT_SETTINGS: UserSettings = {
   displayName: "User",
+  roleOrBio: "",
+  techStack: "",
+  preferredTone: "helpful and concise",
   systemPrompt: "",
   showTimestamps: true,
   showLineNumbers: true,
@@ -49,10 +61,145 @@ export const useChatStore = create<ChatState>()(
     (set, get) => ({
       conversations: [],
       activeConversationId: null,
+      memories: [],
       theme: "system",
       sidebarOpen: true,
       searchQuery: "",
       settings: DEFAULT_SETTINGS,
+
+      hydrateFromServer: async () => {
+        try {
+          const [convRes, profileRes, memRes] = await Promise.all([
+            fetch("/api/conversations"),
+            fetch("/api/profile"),
+            fetch("/api/memories"),
+          ]);
+
+          if (convRes.ok) {
+            const convData = await convRes.json();
+            const serverConvs: Conversation[] = (
+              convData.conversations ?? []
+            ).map(
+              (c: {
+                id: string;
+                title: string;
+                createdAt: number;
+                updatedAt: number;
+              }) => {
+                const localMatch = get().conversations.find(
+                  (lc) => lc.id === c.id
+                );
+                return {
+                  id: c.id,
+                  title: c.title,
+                  createdAt: c.createdAt,
+                  updatedAt: c.updatedAt,
+                  messages: localMatch?.messages ?? [],
+                  messagesLoaded: Boolean(localMatch?.messagesLoaded),
+                };
+              }
+            );
+
+            const currentActive = get().activeConversationId;
+            const nextActive =
+              serverConvs.find((c) => c.id === currentActive)?.id ??
+              serverConvs[0]?.id ??
+              null;
+
+            set({
+              conversations: serverConvs,
+              activeConversationId: nextActive,
+            });
+
+            if (nextActive) {
+              await get().selectConversation(nextActive);
+            }
+          }
+
+          if (profileRes.ok) {
+            const profData = await profileRes.json();
+            if (profData.profile) {
+              set((state) => ({
+                settings: {
+                  ...state.settings,
+                  displayName:
+                    profData.profile.displayName || state.settings.displayName,
+                  roleOrBio: profData.profile.roleOrBio ?? "",
+                  techStack: profData.profile.techStack ?? "",
+                  preferredTone:
+                    profData.profile.preferredTone ||
+                    state.settings.preferredTone,
+                  systemPrompt: profData.profile.systemPrompt ?? "",
+                },
+              }));
+            }
+          }
+
+          if (memRes.ok) {
+            const memData = await memRes.json();
+            set({ memories: memData.memories ?? [] });
+          }
+        } catch {
+          // Offline or backend unavailable; fall back to persisted local state
+        }
+      },
+
+      refreshMemories: async () => {
+        try {
+          const [memRes, profRes] = await Promise.all([
+            fetch("/api/memories"),
+            fetch("/api/profile"),
+          ]);
+          if (memRes.ok) {
+            const data = await memRes.json();
+            set({ memories: data.memories ?? [] });
+          }
+          if (profRes.ok) {
+            const profData = await profRes.json();
+            if (profData.profile) {
+              set((state) => ({
+                settings: {
+                  ...state.settings,
+                  displayName:
+                    profData.profile.displayName || state.settings.displayName,
+                  roleOrBio: profData.profile.roleOrBio ?? "",
+                  techStack: profData.profile.techStack ?? "",
+                  preferredTone:
+                    profData.profile.preferredTone ||
+                    state.settings.preferredTone,
+                },
+              }));
+            }
+          }
+        } catch {
+          // Ignore transient errors
+        }
+      },
+
+      addMemory: async (content, category) => {
+        const res = await fetch("/api/memories", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content, category, importance: 4 }),
+        });
+        if (res.ok) {
+          await get().refreshMemories();
+        }
+      },
+
+      deleteMemory: async (id) => {
+        set((state) => ({
+          memories: state.memories.filter((m) => m.id !== id),
+        }));
+        void fetch(`/api/memories/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }).catch(() => {});
+      },
+
+      clearAllMemories: async () => {
+        set({ memories: [] });
+        void fetch("/api/memories", { method: "DELETE" }).catch(() => {});
+      },
 
       createConversation: () => {
         const id = generateId();
@@ -63,16 +210,46 @@ export const useChatStore = create<ChatState>()(
           messages: [],
           createdAt: now,
           updatedAt: now,
+          messagesLoaded: true,
         };
         set((state) => ({
           conversations: [newConv, ...state.conversations],
           activeConversationId: id,
         }));
+        void fetch("/api/conversations", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, title: "New Chat" }),
+        }).catch(() => {});
         return id;
       },
 
-      selectConversation: (id) => {
+      selectConversation: async (id) => {
         set({ activeConversationId: id });
+        try {
+          const res = await fetch(
+            `/api/conversations/${encodeURIComponent(id)}`
+          );
+          if (!res.ok) return;
+          const data = await res.json();
+          const serverConv = data.conversation;
+          if (!serverConv) return;
+          set((state) => ({
+            conversations: state.conversations.map((c) =>
+              c.id === id
+                ? {
+                    ...c,
+                    title: serverConv.title,
+                    messages: serverConv.messages ?? [],
+                    updatedAt: serverConv.updatedAt,
+                    messagesLoaded: true,
+                  }
+                : c
+            ),
+          }));
+        } catch {
+          // Keep local cache if offline
+        }
       },
 
       deleteConversation: (id) => {
@@ -87,6 +264,9 @@ export const useChatStore = create<ChatState>()(
             activeConversationId: nextActive,
           };
         });
+        void fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }).catch(() => {});
       },
 
       renameConversation: (id, title) => {
@@ -97,6 +277,11 @@ export const useChatStore = create<ChatState>()(
             c.id === id ? { ...c, title: trimmed, updatedAt: Date.now() } : c
           ),
         }));
+        void fetch(`/api/conversations/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: trimmed }),
+        }).catch(() => {});
       },
 
       addMessage: (conversationId, message) => {
@@ -115,6 +300,7 @@ export const useChatStore = create<ChatState>()(
                 : conv.title,
               messages: nextMessages,
               updatedAt: Date.now(),
+              messagesLoaded: true,
             };
           }),
         }));
@@ -133,42 +319,70 @@ export const useChatStore = create<ChatState>()(
             };
           }),
         }));
+        void fetch(
+          `/api/conversations/${encodeURIComponent(
+            conversationId
+          )}/messages/from/${encodeURIComponent(messageId)}`,
+          { method: "DELETE" }
+        ).catch(() => {});
       },
 
       setFeedback: (conversationId, messageId, feedback) => {
+        const currentMsg = get()
+          .conversations.find((c) => c.id === conversationId)
+          ?.messages.find((m) => m.id === messageId);
+        const nextFeedback =
+          currentMsg?.feedback === feedback ? null : feedback;
+
         set((state) => ({
           conversations: state.conversations.map((conv) => {
             if (conv.id !== conversationId) return conv;
             return {
               ...conv,
               messages: conv.messages.map((m) =>
-                m.id === messageId
-                  ? { ...m, feedback: m.feedback === feedback ? null : feedback }
-                  : m
+                m.id === messageId ? { ...m, feedback: nextFeedback } : m
               ),
             };
           }),
         }));
+
+        void fetch(`/api/messages/${encodeURIComponent(messageId)}/feedback`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ feedback: nextFeedback }),
+        }).catch(() => {});
       },
 
       setTheme: (theme) => set({ theme }),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       setSearchQuery: (searchQuery) => set({ searchQuery }),
-      updateSettings: (partial) =>
+
+      updateSettings: (partial) => {
         set((state) => ({
           settings: { ...state.settings, ...partial },
-        })),
+        }));
+        void fetch("/api/profile", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            displayName: partial.displayName,
+            roleOrBio: partial.roleOrBio,
+            techStack: partial.techStack,
+            preferredTone: partial.preferredTone,
+            systemPrompt: partial.systemPrompt,
+          }),
+        }).catch(() => {});
+      },
 
       clearAllConversations: () => {
-        const current = get();
-        if (current.conversations.length === 0) return;
+        if (get().conversations.length === 0) return;
         set({ conversations: [], activeConversationId: null });
+        void fetch("/api/conversations", { method: "DELETE" }).catch(() => {});
       },
     }),
     {
       name: "ai-chatbot-store-v1",
       partialize: (state) => ({
-        conversations: state.conversations,
         activeConversationId: state.activeConversationId,
         theme: state.theme,
         settings: state.settings,

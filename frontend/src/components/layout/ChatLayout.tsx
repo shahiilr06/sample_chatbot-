@@ -26,7 +26,12 @@ export function ChatLayout() {
     stopGeneration,
   } = useChat();
   const createConversation = useChatStore((s) => s.createConversation);
+  const hydrateFromServer = useChatStore((s) => s.hydrateFromServer);
   const [settingsOpen, setSettingsOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    void hydrateFromServer();
+  }, [hydrateFromServer]);
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-bg-main text-text-primary">
