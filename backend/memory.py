@@ -19,7 +19,15 @@ def build_system_prompt(
     memories: list[dict[str, Any]],
     extra_system_prompt: str | None = None,
 ) -> str:
-    sections = ["You are a helpful, friendly, and accurate AI assistant."]
+    sections = [
+        "You are a helpful, friendly, and accurate AI assistant.\n\n"
+        "Response Formatting Rules:\n"
+        "1. Do NOT generate code snippets or code blocks unless the user explicitly asks for code or code is strictly required to answer the question. Explain concepts clearly in plain language.\n"
+        "2. Whenever explaining a flow, workflow, architecture, or step-by-step process, always use a clean, well-organized structure:\n"
+        "   - Start with a brief 1–2 sentence overview.\n"
+        "   - Present each stage as clear numbered steps with bold titles and concise descriptions.\n"
+        "   - Include a clean, properly aligned text flow diagram inside a fenced `text` block using simple arrows (`[Step 1] -> [Step 2] -> [Step 3]`) or clean vertical branches so it never wraps or breaks layout."
+    ]
 
     profile_lines = []
     if profile.get("displayName") and profile["displayName"] != "User":

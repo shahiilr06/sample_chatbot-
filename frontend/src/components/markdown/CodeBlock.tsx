@@ -55,7 +55,11 @@ export function CodeBlock({ language, code }: CodeBlockProps) {
         <SyntaxHighlighter
           language={normalizedLang === "text" ? undefined : normalizedLang}
           style={oneDark}
-          showLineNumbers={showLineNumbers && code.split("\n").length > 1}
+          showLineNumbers={
+            showLineNumbers &&
+            !["text", "mermaid", "plaintext", "ascii"].includes(normalizedLang) &&
+            code.split("\n").length > 1
+          }
           lineNumberStyle={{
             minWidth: "2.25em",
             paddingRight: "1em",
