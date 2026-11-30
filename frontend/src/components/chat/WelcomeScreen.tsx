@@ -33,10 +33,10 @@ const SUGGESTED_PROMPTS = [
   },
   {
     icon: Wand2,
-    title: "Brainstorm ideas",
-    description: "Explore architecture and UX improvements",
+    title: "Last-minute exam prep",
+    description: "Get high-yield 80/20 notes, mnemonics, and a quick quiz",
     prompt:
-      "Suggest 5 practical UX improvements that make an AI chat interface feel fast and effortless.",
+      "I have an exam soon. Give me a high-yield 80/20 summary, key exam traps, and 3 quick practice questions on Operating System Deadlocks.",
   },
 ];
 

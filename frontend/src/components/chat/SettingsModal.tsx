@@ -66,11 +66,15 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     Record<string, { tools: { name: string }[]; error: string | null }>
   >({});
   const [checkingTools, setCheckingTools] = React.useState(false);
+  const [presets, setPresets] = React.useState<
+    { id: string; title: string; category: string; prompt: string }[]
+  >([]);
 
   const {
     register,
     handleSubmit,
     reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
@@ -81,6 +85,10 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     if (open) {
       reset(settings);
       setConfirmClear(false);
+      fetch("/api/prompts")
+        .then((r) => (r.ok ? r.json() : { presets: [] }))
+        .then((d) => setPresets(d.presets ?? []))
+        .catch(() => {});
     }
   }, [open, reset, settings]);
 
@@ -283,12 +291,40 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           </div>
 
           <div>
-            <label
-              htmlFor="systemPrompt"
-              className="mb-1 block text-sm font-medium text-text-primary"
-            >
-              Custom Instructions
-            </label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label
+                htmlFor="systemPrompt"
+                className="block text-sm font-medium text-text-primary"
+              >
+                Custom Instructions / Study Mode
+              </label>
+              {presets.length > 0 && (
+                <select
+                  aria-label="Load system prompt preset"
+                  defaultValue=""
+                  onChange={(e) => {
+                    const selected = presets.find(
+                      (p) => p.id === e.target.value
+                    );
+                    if (selected) {
+                      setValue("systemPrompt", selected.prompt, {
+                        shouldDirty: true,
+                      });
+                    }
+                  }}
+                  className="max-w-[230px] rounded-md border border-border-default bg-bg-secondary px-2 py-1 text-xs text-text-primary focus:outline-none"
+                >
+                  <option value="" disabled>
+                    Load study / system preset...
+                  </option>
+                  {presets.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      [{p.category}] {p.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <textarea
               id="systemPrompt"
               rows={2}

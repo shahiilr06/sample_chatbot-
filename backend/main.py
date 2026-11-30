@@ -39,6 +39,7 @@ from backend.memory import (
     build_system_prompt,
     extract_and_save_memories,
 )
+from backend.prompts import list_system_prompt_presets
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
@@ -134,6 +135,11 @@ class ToggleMCPServerRequest(BaseModel):
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "database": "sqlite"}
+
+
+@app.get("/api/prompts")
+async def api_list_prompts():
+    return {"presets": list_system_prompt_presets()}
 
 
 # --- Conversation History Endpoints ---
