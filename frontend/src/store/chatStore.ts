@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type {
   Conversation,
+  MCPServerConfig,
   MemoryCategory,
   MemoryItem,
   Message,
@@ -17,6 +18,8 @@ interface ChatState {
   conversations: Conversation[];
   activeConversationId: string | null;
   memories: MemoryItem[];
+  mcpServers: MCPServerConfig[];
+  webSearchEnabled: boolean;
   theme: ThemeMode;
   sidebarOpen: boolean;
   searchQuery: string;
@@ -27,6 +30,18 @@ interface ChatState {
   addMemory: (content: string, category: MemoryCategory) => Promise<void>;
   deleteMemory: (id: string) => Promise<void>;
   clearAllMemories: () => Promise<void>;
+
+  setWebSearchEnabled: (enabled: boolean) => void;
+  refreshMcpServers: () => Promise<void>;
+  toggleMcpServer: (id: string, enabled: boolean) => Promise<void>;
+  addMcpServer: (server: {
+    name: string;
+    transport: "stdio" | "streamable_http";
+    command?: string;
+    args?: string[];
+    url?: string;
+  }) => Promise<void>;
+  deleteMcpServer: (id: string) => Promise<void>;
 
   createConversation: () => string;
   selectConversation: (id: string) => Promise<void>;
@@ -62,6 +77,8 @@ export const useChatStore = create<ChatState>()(
       conversations: [],
       activeConversationId: null,
       memories: [],
+      mcpServers: [],
+      webSearchEnabled: false,
       theme: "system",
       sidebarOpen: true,
       searchQuery: "",
@@ -69,10 +86,11 @@ export const useChatStore = create<ChatState>()(
 
       hydrateFromServer: async () => {
         try {
-          const [convRes, profileRes, memRes] = await Promise.all([
+          const [convRes, profileRes, memRes, mcpRes] = await Promise.all([
             fetch("/api/conversations"),
             fetch("/api/profile"),
             fetch("/api/memories"),
+            fetch("/api/mcp/servers"),
           ]);
 
           if (convRes.ok) {
@@ -139,9 +157,61 @@ export const useChatStore = create<ChatState>()(
             const memData = await memRes.json();
             set({ memories: memData.memories ?? [] });
           }
+
+          if (mcpRes.ok) {
+            const mcpData = await mcpRes.json();
+            set({ mcpServers: mcpData.servers ?? [] });
+          }
         } catch {
           // Offline or backend unavailable; fall back to persisted local state
         }
+      },
+
+      setWebSearchEnabled: (webSearchEnabled) => set({ webSearchEnabled }),
+
+      refreshMcpServers: async () => {
+        try {
+          const res = await fetch("/api/mcp/servers");
+          if (res.ok) {
+            const data = await res.json();
+            set({ mcpServers: data.servers ?? [] });
+          }
+        } catch {
+          // Ignore transient errors
+        }
+      },
+
+      toggleMcpServer: async (id, enabled) => {
+        set((state) => ({
+          mcpServers: state.mcpServers.map((s) =>
+            s.id === id ? { ...s, enabled } : s
+          ),
+        }));
+        await fetch(`/api/mcp/servers/${encodeURIComponent(id)}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled }),
+        }).catch(() => {});
+      },
+
+      addMcpServer: async (server) => {
+        const res = await fetch("/api/mcp/servers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...server, enabled: true }),
+        });
+        if (res.ok) {
+          await get().refreshMcpServers();
+        }
+      },
+
+      deleteMcpServer: async (id) => {
+        set((state) => ({
+          mcpServers: state.mcpServers.filter((s) => s.id !== id),
+        }));
+        await fetch(`/api/mcp/servers/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        }).catch(() => {});
       },
 
       refreshMemories: async () => {

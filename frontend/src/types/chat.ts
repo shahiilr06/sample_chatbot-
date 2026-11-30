@@ -6,6 +6,11 @@ export type ThemeMode = "light" | "dark" | "system";
 
 export type MemoryCategory = "fact" | "project" | "preference";
 
+export interface SourceLink {
+  title: string;
+  url: string;
+}
+
 export interface Attachment {
   id: string;
   name: string;
@@ -23,6 +28,8 @@ export interface Message {
   attachments?: Attachment[];
   feedback?: MessageFeedback;
   isError?: boolean;
+  toolUses?: string[];
+  sources?: SourceLink[];
 }
 
 export interface Conversation {
@@ -42,6 +49,18 @@ export interface MemoryItem {
   importance: number;
   createdAt: number;
   updatedAt: number;
+}
+
+export interface MCPServerConfig {
+  id: string;
+  name: string;
+  transport: "stdio" | "streamable_http";
+  command?: string | null;
+  args: string[];
+  url?: string | null;
+  env: Record<string, string>;
+  enabled: boolean;
+  createdAt: number;
 }
 
 export interface UserSettings {

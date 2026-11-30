@@ -26,6 +26,7 @@ export function useChat() {
   const conversations = useChatStore((s) => s.conversations);
   const activeConversationId = useChatStore((s) => s.activeConversationId);
   const settings = useChatStore((s) => s.settings);
+  const webSearchEnabled = useChatStore((s) => s.webSearchEnabled);
   const createConversation = useChatStore((s) => s.createConversation);
   const addMessage = useChatStore((s) => s.addMessage);
   const removeMessagesFrom = useChatStore((s) => s.removeMessagesFrom);
@@ -71,6 +72,8 @@ export function useChat() {
           body: JSON.stringify({
             conversation_id: conversationId,
             assistant_message_id: assistantId,
+            web_search: webSearchEnabled,
+            use_mcp: true,
             user_message: newUserMessage
               ? {
                   id: newUserMessage.id,
@@ -99,6 +102,8 @@ export function useChat() {
           role: "assistant",
           content: assistantContent,
           createdAt: data?.message?.createdAt || Date.now(),
+          toolUses: data?.message?.toolUses,
+          sources: data?.message?.sources,
         });
 
         setTimeout(() => {
@@ -124,7 +129,7 @@ export function useChat() {
         abortControllerRef.current = null;
       }
     },
-    [addMessage, refreshMemories, settings.systemPrompt]
+    [addMessage, refreshMemories, settings.systemPrompt, webSearchEnabled]
   );
 
   const sendMessage = useCallback(

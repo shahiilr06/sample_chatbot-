@@ -81,6 +81,18 @@ def init_db() -> None:
                 system_prompt TEXT NOT NULL DEFAULT '',
                 updated_at INTEGER NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS mcp_servers (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                transport TEXT NOT NULL DEFAULT 'stdio',
+                command TEXT,
+                args_json TEXT,
+                url TEXT,
+                env_json TEXT,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            );
             """
         )
 
@@ -95,6 +107,44 @@ def init_db() -> None:
                 ) VALUES ('default', 'User', '', '', 'helpful and concise', '', ?)
                 """,
                 (_now_ms(),),
+            )
+
+        mcp_count = conn.execute("SELECT COUNT(*) AS cnt FROM mcp_servers").fetchone()
+        if mcp_count["cnt"] == 0:
+            now = _now_ms()
+            conn.execute(
+                """
+                INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, enabled, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "tavily",
+                    "Tavily Web Search",
+                    "stdio",
+                    "npx",
+                    json.dumps(["-y", "tavily-mcp@latest"]),
+                    None,
+                    json.dumps({"TAVILY_API_KEY": "${TAVILY_API_KEY}"}),
+                    1,
+                    now,
+                ),
+            )
+            conn.execute(
+                """
+                INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, enabled, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "fetch",
+                    "Web Fetch",
+                    "stdio",
+                    "npx",
+                    json.dumps(["-y", "@modelcontextprotocol/server-fetch"]),
+                    None,
+                    json.dumps({}),
+                    0,
+                    now,
+                ),
             )
 
 
@@ -421,3 +471,80 @@ def delete_memory(memory_id: str) -> bool:
 def clear_all_memories() -> None:
     with db_session() as conn:
         conn.execute("DELETE FROM memories")
+
+
+def list_mcp_servers() -> list[dict[str, Any]]:
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT * FROM mcp_servers ORDER BY created_at ASC"
+        ).fetchall()
+        return [
+            {
+                "id": r["id"],
+                "name": r["name"],
+                "transport": r["transport"],
+                "command": r["command"],
+                "args": json.loads(r["args_json"]) if r["args_json"] else [],
+                "url": r["url"],
+                "env": json.loads(r["env_json"]) if r["env_json"] else {},
+                "enabled": bool(r["enabled"]),
+                "createdAt": r["created_at"],
+            }
+            for r in rows
+        ]
+
+
+def upsert_mcp_server(
+    name: str,
+    transport: str = "stdio",
+    command: str | None = None,
+    args: list[str] | None = None,
+    url: str | None = None,
+    env: dict[str, str] | None = None,
+    enabled: bool = True,
+    server_id: str | None = None,
+) -> dict[str, Any]:
+    sid = server_id or str(uuid.uuid4())
+    now = _now_ms()
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO mcp_servers (id, name, transport, command, args_json, url, env_json, enabled, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                transport = excluded.transport,
+                command = excluded.command,
+                args_json = excluded.args_json,
+                url = excluded.url,
+                env_json = excluded.env_json,
+                enabled = excluded.enabled
+            """,
+            (
+                sid,
+                name.strip(),
+                transport,
+                command,
+                json.dumps(args or []),
+                url,
+                json.dumps(env or {}),
+                int(enabled),
+                now,
+            ),
+        )
+    return next(s for s in list_mcp_servers() if s["id"] == sid)
+
+
+def toggle_mcp_server(server_id: str, enabled: bool) -> bool:
+    with db_session() as conn:
+        cur = conn.execute(
+            "UPDATE mcp_servers SET enabled = ? WHERE id = ?",
+            (int(enabled), server_id),
+        )
+        return cur.rowcount > 0
+
+
+def delete_mcp_server(server_id: str) -> bool:
+    with db_session() as conn:
+        cur = conn.execute("DELETE FROM mcp_servers WHERE id = ?", (server_id,))
+        return cur.rowcount > 0

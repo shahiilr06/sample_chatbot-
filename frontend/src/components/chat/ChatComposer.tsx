@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   AudioLines,
+  Globe,
   Image as ImageIcon,
   Mic,
   MicOff,
@@ -10,6 +11,7 @@ import {
   Send,
   Square,
 } from "lucide-react";
+import { useChatStore } from "@/store/chatStore";
 import { IconButton } from "@/components/ui/IconButton";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
@@ -53,6 +55,8 @@ export function ChatComposer({
   const [isListening, setIsListening] = React.useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = React.useState(false);
   const [voiceStatus, setVoiceStatus] = React.useState<string>("");
+  const webSearchEnabled = useChatStore((s) => s.webSearchEnabled);
+  const setWebSearchEnabled = useChatStore((s) => s.setWebSearchEnabled);
 
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -258,6 +262,21 @@ export function ChatComposer({
                     <Mic className="h-[18px] w-[18px]" />
                   )}
                 </IconButton>
+
+                <button
+                  type="button"
+                  onClick={() => setWebSearchEnabled(!webSearchEnabled)}
+                  aria-pressed={webSearchEnabled}
+                  title="Search the web using Tavily MCP"
+                  className={`ml-1 inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors ${
+                    webSearchEnabled
+                      ? "border-action-primary bg-action-primary text-action-primary-fg"
+                      : "border-border-default bg-bg-secondary text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                  }`}
+                >
+                  <Globe className="h-3.5 w-3.5" />
+                  <span>Search</span>
+                </button>
               </div>
 
               <div className="flex items-center gap-1.5">

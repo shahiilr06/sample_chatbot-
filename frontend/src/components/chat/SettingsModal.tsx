@@ -4,7 +4,7 @@ import * as React from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Brain, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Brain, Plug, Plus, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useChatStore } from "@/store/chatStore";
@@ -48,13 +48,24 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
   const addMemory = useChatStore((s) => s.addMemory);
   const deleteMemory = useChatStore((s) => s.deleteMemory);
   const clearAllMemories = useChatStore((s) => s.clearAllMemories);
+  const mcpServers = useChatStore((s) => s.mcpServers);
+  const toggleMcpServer = useChatStore((s) => s.toggleMcpServer);
+  const addMcpServer = useChatStore((s) => s.addMcpServer);
+  const deleteMcpServer = useChatStore((s) => s.deleteMcpServer);
   const { theme, setTheme } = useTheme();
 
-  const [tab, setTab] = React.useState<"profile" | "memory">("profile");
+  const [tab, setTab] = React.useState<"profile" | "memory" | "mcp">("profile");
   const [confirmClear, setConfirmClear] = React.useState(false);
   const [newMemoryText, setNewMemoryText] = React.useState("");
   const [newMemoryCategory, setNewMemoryCategory] =
     React.useState<MemoryCategory>("fact");
+  const [mcpName, setMcpName] = React.useState("");
+  const [mcpTransport, setMcpTransport] = React.useState<"stdio" | "streamable_http">("stdio");
+  const [mcpTarget, setMcpTarget] = React.useState("");
+  const [discoveredTools, setDiscoveredTools] = React.useState<
+    Record<string, { tools: { name: string }[]; error: string | null }>
+  >({});
+  const [checkingTools, setCheckingTools] = React.useState(false);
 
   const {
     register,
@@ -84,6 +95,45 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
     if (!trimmed) return;
     setNewMemoryText("");
     await addMemory(trimmed, newMemoryCategory);
+  };
+
+  const handleAddMcp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mcpName.trim() || !mcpTarget.trim()) return;
+    if (mcpTransport === "streamable_http") {
+      await addMcpServer({
+        name: mcpName.trim(),
+        transport: "streamable_http",
+        url: mcpTarget.trim(),
+      });
+    } else {
+      const parts = mcpTarget.trim().split(/\s+/);
+      await addMcpServer({
+        name: mcpName.trim(),
+        transport: "stdio",
+        command: parts[0],
+        args: parts.slice(1),
+      });
+    }
+    setMcpName("");
+    setMcpTarget("");
+  };
+
+  const handleCheckTools = async () => {
+    setCheckingTools(true);
+    try {
+      const res = await fetch("/api/mcp/tools");
+      if (res.ok) {
+        const data = await res.json();
+        const next: Record<string, { tools: { name: string }[]; error: string | null }> = {};
+        for (const s of data.servers ?? []) {
+          next[s.serverId] = { tools: s.tools ?? [], error: s.error ?? null };
+        }
+        setDiscoveredTools(next);
+      }
+    } finally {
+      setCheckingTools(false);
+    }
   };
 
   return (
@@ -117,7 +167,19 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
           }`}
         >
           <Brain className="h-3.5 w-3.5" />
-          Long-Term Memory ({memories.length})
+          Memory ({memories.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("mcp")}
+          className={`flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+            tab === "mcp"
+              ? "bg-bg-main text-text-primary shadow-sm"
+              : "text-text-secondary hover:text-text-primary"
+          }`}
+        >
+          <Plug className="h-3.5 w-3.5" />
+          MCP ({mcpServers.filter((s) => s.enabled).length})
         </button>
       </div>
 
@@ -298,7 +360,7 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             </div>
           </div>
         </form>
-      ) : (
+      ) : tab === "memory" ? (
         <div className="space-y-4">
           <form onSubmit={handleAddMemory} className="flex flex-col gap-2 sm:flex-row">
             <select
@@ -371,6 +433,125 @@ export function SettingsModal({ open, onClose }: SettingsModalProps) {
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear all memories
+            </Button>
+            <Button type="button" variant="secondary" onClick={onClose}>
+              Done
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "mcp" && (
+        <div className="space-y-4">
+          <form onSubmit={handleAddMcp} className="space-y-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                value={mcpName}
+                onChange={(e) => setMcpName(e.target.value)}
+                placeholder="Server name (e.g., Context7)"
+                className="sm:w-40 rounded-lg border border-border-default bg-bg-secondary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary focus:border-action-primary focus:outline-none"
+              />
+              <select
+                value={mcpTransport}
+                onChange={(e) =>
+                  setMcpTransport(e.target.value as "stdio" | "streamable_http")
+                }
+                aria-label="MCP transport"
+                className="rounded-lg border border-border-default bg-bg-secondary px-2.5 py-2 text-sm text-text-primary focus:outline-none"
+              >
+                <option value="stdio">stdio</option>
+                <option value="streamable_http">HTTP URL</option>
+              </select>
+              <input
+                type="text"
+                value={mcpTarget}
+                onChange={(e) => setMcpTarget(e.target.value)}
+                placeholder={
+                  mcpTransport === "stdio"
+                    ? "npx -y @upstash/context7-mcp"
+                    : "https://mcp.example.com/mcp"
+                }
+                className="min-w-0 flex-1 rounded-lg border border-border-default bg-bg-secondary px-3 py-2 text-sm text-text-primary placeholder:text-text-secondary focus:border-action-primary focus:outline-none"
+              />
+              <Button
+                type="submit"
+                size="md"
+                disabled={!mcpName.trim() || !mcpTarget.trim()}
+              >
+                <Plus className="h-4 w-4" />
+                Add
+              </Button>
+            </div>
+          </form>
+
+          <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+            {mcpServers.map((srv) => {
+              const info = discoveredTools[srv.id];
+              return (
+                <div
+                  key={srv.id}
+                  className="rounded-xl border border-border-default bg-bg-secondary px-3.5 py-2.5 text-sm"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-medium text-text-primary">{srv.name}</p>
+                      <p className="truncate font-mono text-[11px] text-text-secondary">
+                        {srv.transport === "streamable_http"
+                          ? srv.url
+                          : `${srv.command || ""} ${(srv.args || []).join(" ")}`}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={srv.enabled}
+                        onChange={(e) =>
+                          void toggleMcpServer(srv.id, e.target.checked)
+                        }
+                        aria-label={`Enable ${srv.name}`}
+                        className="h-4 w-4 accent-action-primary"
+                      />
+                      {!["tavily", "fetch"].includes(srv.id) && (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${srv.name}`}
+                          onClick={() => void deleteMcpServer(srv.id)}
+                          className="rounded-md p-1 text-text-secondary hover:bg-bg-hover hover:text-red-500"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {info && (
+                    <div className="mt-2 text-xs">
+                      {info.error ? (
+                        <p className="text-amber-600 dark:text-amber-400">
+                          {info.error}
+                        </p>
+                      ) : (
+                        <p className="text-text-secondary">
+                          Tools:{" "}
+                          {info.tools.map((t) => t.name).join(", ") || "none"}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between border-t border-border-default pt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              isLoading={checkingTools}
+              onClick={() => void handleCheckTools()}
+            >
+              Test & Discover Tools
             </Button>
             <Button type="button" variant="secondary" onClick={onClose}>
               Done
