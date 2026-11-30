@@ -1,0 +1,33 @@
+:root {
+  --bg-main: #FFFFFF;
+  --bg-secondary: #F7F7F8;
+  --text-primary: #212121;
+  --text-secondary: #6B7280;
+  --border-color: #E5E7EB;
+  --bg-hover: #F3F4F6;
+  --action-primary: #212121;
+  --action-primary-fg: #FFFFFF;
+  --user-bubble: #F4F4F5;
+  --composer-bg: #FFFFFF;
+  --code-inline-bg: #F3F4F6;
+  --code-block-bg: #171717;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.28);
+}
+
+.dark {
+  --bg-main: #212121;
+  --bg-secondary: #303030;
+  --text-primary: #ECECEC;
+  --text-secondary: #A1A1AA;
+  --border-color: #424242;
+  --bg-hover: #383838;
+  --action-primary: #FFFFFF;
+  --action-primary-fg: #212121;
+  --user-bubble: #2F2F2F;
+  --composer-bg: #2B2B2B;
+  --code-inline-bg: #343434;
+  --code-block-bg: #141414;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.16);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
+}
