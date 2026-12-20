@@ -13,6 +13,8 @@ import type { Attachment, Conversation } from "@/types/chat";
 interface ChatWindowProps {
   conversation: Conversation | null;
   isGenerating: boolean;
+  animatingMessageId: string | null;
+  onAnimationComplete: () => void;
   onSend: (content: string, attachments?: Attachment[]) => Promise<void> | void;
   onRegenerate: (messageId: string) => Promise<void> | void;
   onStop: () => void;
@@ -21,6 +23,8 @@ interface ChatWindowProps {
 export function ChatWindow({
   conversation,
   isGenerating,
+  animatingMessageId,
+  onAnimationComplete,
   onSend,
   onRegenerate,
   onStop,
@@ -68,7 +72,10 @@ export function ChatWindow({
                 <AssistantMessage
                   key={msg.id}
                   message={msg}
-                  isGenerating={isGenerating}
+                  isGenerating={isGenerating || Boolean(animatingMessageId)}
+                  isAnimating={msg.id === animatingMessageId}
+                  onAnimationStep={() => scrollToBottom("auto")}
+                  onAnimationComplete={onAnimationComplete}
                   onFeedback={(type) => {
                     if (conversation) {
                       setFeedback(conversation.id, msg.id, type);
@@ -100,7 +107,7 @@ export function ChatWindow({
       <ChatComposer
         onSend={onSend}
         onStop={onStop}
-        isGenerating={isGenerating}
+        isGenerating={isGenerating || Boolean(animatingMessageId)}
       />
     </div>
   );

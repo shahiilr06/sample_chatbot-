@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chatbot-config
+  namespace: chatbot
+data:
+  BACKEND_URL: "http://backend-service:8000"
+  CHATBOT_DB_PATH: "/app/backend/data/chatbot.db"
+  OPENROUTER_MODEL: "google/gemma-4-31b-it:free"
+  HOSTNAME: "0.0.0.0"
+  PORT: "3000"

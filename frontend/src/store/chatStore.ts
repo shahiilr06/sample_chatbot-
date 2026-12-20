@@ -118,20 +118,10 @@ export const useChatStore = create<ChatState>()(
               }
             );
 
-            const currentActive = get().activeConversationId;
-            const nextActive =
-              serverConvs.find((c) => c.id === currentActive)?.id ??
-              serverConvs[0]?.id ??
-              null;
-
             set({
               conversations: serverConvs,
-              activeConversationId: nextActive,
+              activeConversationId: null,
             });
-
-            if (nextActive) {
-              await get().selectConversation(nextActive);
-            }
           }
 
           if (profileRes.ok) {
@@ -453,7 +443,6 @@ export const useChatStore = create<ChatState>()(
     {
       name: "ai-chatbot-store-v1",
       partialize: (state) => ({
-        activeConversationId: state.activeConversationId,
         theme: state.theme,
         settings: state.settings,
       }),

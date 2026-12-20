@@ -21,6 +21,8 @@ export function ChatLayout() {
   const {
     activeConversation,
     isGenerating,
+    animatingMessageId,
+    clearAnimatingMessage,
     sendMessage,
     regenerateFromMessage,
     stopGeneration,
@@ -56,6 +58,8 @@ export function ChatLayout() {
         <ChatWindow
           conversation={activeConversation}
           isGenerating={isGenerating}
+          animatingMessageId={animatingMessageId}
+          onAnimationComplete={clearAnimatingMessage}
           onSend={sendMessage}
           onRegenerate={regenerateFromMessage}
           onStop={stopGeneration}

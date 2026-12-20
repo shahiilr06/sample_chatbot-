@@ -15,6 +15,9 @@ interface AssistantMessageProps {
   onFeedback: (type: "like" | "dislike") => void;
   onRegenerate: () => void;
   isGenerating?: boolean;
+  isAnimating?: boolean;
+  onAnimationStep?: () => void;
+  onAnimationComplete?: () => void;
 }
 
 export function AssistantMessage({
@@ -22,7 +25,60 @@ export function AssistantMessage({
   onFeedback,
   onRegenerate,
   isGenerating = false,
+  isAnimating = false,
+  onAnimationStep,
+  onAnimationComplete,
 }: AssistantMessageProps) {
+  const [visibleLength, setVisibleLength] = React.useState<number>(
+    isAnimating ? 0 : message.content.length
+  );
+
+  React.useEffect(() => {
+    if (!isAnimating) {
+      setVisibleLength(message.content.length);
+      return;
+    }
+
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReduced) {
+      setVisibleLength(message.content.length);
+      onAnimationComplete?.();
+      return;
+    }
+
+    const fullText = message.content;
+    // Split into word+whitespace tokens so sequential reveal feels smooth like ChatGPT
+    const tokens = fullText.match(/\S+\s*/g) || [fullText];
+    let tokenIdx = 0;
+    let charCount = 0;
+    setVisibleLength(0);
+
+    const timer = window.setInterval(() => {
+      const step = tokens.length > 250 ? 3 : 2;
+      for (let i = 0; i < step && tokenIdx < tokens.length; i++) {
+        charCount += tokens[tokenIdx].length;
+        tokenIdx += 1;
+      }
+      setVisibleLength(charCount);
+      onAnimationStep?.();
+
+      if (tokenIdx >= tokens.length) {
+        window.clearInterval(timer);
+        setVisibleLength(fullText.length);
+        onAnimationComplete?.();
+      }
+    }, 32);
+
+    return () => window.clearInterval(timer);
+  }, [isAnimating, message.content, onAnimationComplete, onAnimationStep]);
+
+  const displayedContent = isAnimating
+    ? message.content.slice(0, visibleLength)
+    : message.content;
+  const stillTyping = isAnimating && visibleLength < message.content.length;
+
   return (
     <motion.article
       initial={{ opacity: 0, y: 8 }}
@@ -52,9 +108,16 @@ export function AssistantMessage({
               </div>
             )}
 
-            <MarkdownRenderer content={message.content} />
+            <MarkdownRenderer content={displayedContent} />
 
-            {message.sources && message.sources.length > 0 && (
+            {stillTyping && (
+              <span
+                aria-hidden="true"
+                className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-text-primary align-middle"
+              />
+            )}
+
+            {!stillTyping && message.sources && message.sources.length > 0 && (
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {message.sources.map((src) => (
                   <a
@@ -71,16 +134,18 @@ export function AssistantMessage({
               </div>
             )}
 
-            <div className="mt-1 flex items-center justify-between gap-2">
-              <MessageActions
-                content={message.content}
-                feedback={message.feedback}
-                onFeedback={onFeedback}
-                onRegenerate={onRegenerate}
-                disabled={isGenerating}
-              />
-              <MessageTimestamp timestamp={message.createdAt} />
-            </div>
+            {!stillTyping && (
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <MessageActions
+                  content={message.content}
+                  feedback={message.feedback}
+                  onFeedback={onFeedback}
+                  onRegenerate={onRegenerate}
+                  disabled={isGenerating}
+                />
+                <MessageTimestamp timestamp={message.createdAt} />
+              </div>
+            )}
           </>
         )}
       </div>

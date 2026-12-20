@@ -33,6 +33,7 @@ export function useChat() {
   const refreshMemories = useChatStore((s) => s.refreshMemories);
 
   const [isGenerating, setIsGenerating] = useState(false);
+  const [animatingMessageId, setAnimatingMessageId] = useState<string | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const activeConversation =
@@ -97,8 +98,10 @@ export function useChat() {
         const assistantContent =
           data?.message?.content ?? "No response received from the model.";
 
+        const resolvedId = data?.message?.id || assistantId;
+        setAnimatingMessageId(resolvedId);
         addMessage(conversationId, {
-          id: data?.message?.id || assistantId,
+          id: resolvedId,
           role: "assistant",
           content: assistantContent,
           createdAt: data?.message?.createdAt || Date.now(),
@@ -190,11 +193,18 @@ export function useChat() {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
     setIsGenerating(false);
+    setAnimatingMessageId(null);
+  }, []);
+
+  const clearAnimatingMessage = useCallback(() => {
+    setAnimatingMessageId(null);
   }, []);
 
   return {
     activeConversation,
     isGenerating,
+    animatingMessageId,
+    clearAnimatingMessage,
     sendMessage,
     regenerateFromMessage,
     stopGeneration,
