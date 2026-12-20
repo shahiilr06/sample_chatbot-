@@ -1,0 +1,108 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  backend-ci:
+    name: Backend CI (Python / FastAPI)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Syntax check backend
+        run: python -m compileall -q backend
+
+      - name: Run backend unit & API tests
+        run: python -m unittest discover -s backend/tests -v
+
+  frontend-ci:
+    name: Frontend CI (Next.js / TypeScript)
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Build Next.js production bundle
+        run: npm run build
+
+  deploy-ec2:
+    name: Deploy to EC2
+    needs: [backend-ci, frontend-ci]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy over SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_USER" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "Skipping deploy: EC2_HOST, EC2_USER, or EC2_SSH_KEY secret is not configured."
+            exit 0
+          fi
+
+          mkdir -p ~/.ssh
+          trap 'rm -f ~/.ssh/deploy_key' EXIT
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+          ssh -i ~/.ssh/deploy_key -o BatchMode=yes "${EC2_USER}@${EC2_HOST}" << 'EOF'
+            set -e
+            cd ~/sample_chatbot-
+            git pull origin main
+            .venv/bin/pip install -r backend/requirements.txt
+            cd frontend
+            npm ci
+            npm run build
+            cd ~/sample_chatbot-
+            pkill -f '[u]vicorn' || true
+            pkill -f '[n]ext-server' || true
+            sleep 1
+            setsid .venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8000 > backend.log 2>&1 < /dev/null &
+            setsid npm --prefix ~/sample_chatbot-/frontend start > frontend.log 2>&1 < /dev/null &
+            sleep 3
+            curl -fsS http://127.0.0.1:3000/api/health
+            echo ""
+          EOF
+
+          rm -f ~/.ssh/deploy_key
