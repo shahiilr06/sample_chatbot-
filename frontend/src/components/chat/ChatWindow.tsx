@@ -61,7 +61,7 @@ export function ChatWindow({
       >
         {messages.length === 0 ? (
           <div className="flex min-h-full flex-col">
-            <WelcomeScreen onSelectPrompt={(prompt) => void onSend(prompt)} />
+            <WelcomeScreen />
           </div>
         ) : (
           <div className="mx-auto w-full max-w-3xl px-4 pb-8 pt-4">
