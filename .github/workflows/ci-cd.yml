@@ -86,8 +86,16 @@ jobs:
 
           mkdir -p ~/.ssh
           trap 'rm -f ~/.ssh/deploy_key' EXIT
-          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          if printf '%s' "$EC2_SSH_KEY" | grep -q "BEGIN .* PRIVATE KEY"; then
+            printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          else
+            printf '%s' "$EC2_SSH_KEY" | tr -d ' \t\r\n' | base64 -d > ~/.ssh/deploy_key
+          fi
           chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null || {
+            echo "::error::EC2_SSH_KEY is not a valid private key. Encode shahiil.pem as single-line Base64 and update the secret."
+            exit 1
+          }
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
 
           ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15 "${EC2_USER}@${EC2_HOST}" << 'EOF'
